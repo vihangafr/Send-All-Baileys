@@ -89,7 +89,8 @@ const HELP = [
   '.btn video – buttons with a video header (needs DEMO_VIDEO)',
   '.btn doc – buttons with a document header (needs DEMO_DOC)',
   '.template – old templateButtons format (converted)',
-  '.list – image + list',
+  '.list – image + list (image message, then list)',
+  '.list full – image + list in ONE message (native)',
   '.list plain – text-only list',
   '.select – image + select menu',
   '.select native – native single_select (experimental)',
@@ -100,6 +101,7 @@ const HELP = [
   '.location – location pin',
   '.contact – contact card',
   '.react – react to your message',
+  '.all – send EVERY demo above (buttons, lists, template, carousel, polls)',
   '.ping  .time  .about'
 ].join('\n')
 
@@ -275,6 +277,8 @@ async function handleCommand (sock, m, text) {
         sections: TOOL_SECTIONS
       }
       if (sub === 'plain') await sendList(sock, jid, data, quoted)
+      // "full": image header + list in a single native message (test on your own devices)
+      else if (sub === 'full') await sendListWithImage(sock, jid, { ...data, media: { image: DEMO_IMAGE }, single: true }, quoted)
       else await sendListWithImage(sock, jid, { ...data, media: { image: DEMO_IMAGE } }, quoted)
       break
     }
@@ -375,10 +379,65 @@ async function handleCommand (sock, m, text) {
       break
     }
 
+    case 'all': return runAll(sock, m)
+
     case 'ping': return reply('🏓 Pong!')
     case 'time': return reply(`⏰ ${new Date().toLocaleString()}`)
-    case 'about': return reply(`ℹ️ *${BOT_NAME}* - demo bot for Baileys buttons, lists, templates and carousels.`)
+    case 'about': return reply(`ℹ️ *${BOT_NAME}* - demo bot for Baileys buttons, lists, templates, carousels and polls.`)
     case 'help': return reply(HELP)
+  }
+}
+
+// ---------------------------------------------------------------------------
+// .all - send every demo, one after another
+// ---------------------------------------------------------------------------
+
+// Each entry is a normal command (without the prefix), so .all always stays in sync with
+// the individual commands. To add a demo to .all, add its command here.
+const ALL_DEMOS = [
+  // buttons
+  'btn', 'btn cta', 'btn call', 'btn media', 'btn video', 'btn doc',
+  // template
+  'template',
+  // lists
+  'list', 'list full', 'list plain', 'select', 'select native',
+  // carousel
+  'carousel', 'carousel cta',
+  // polls
+  'poll', 'poll multi'
+]
+
+// Pause between demos so messages arrive in order and WhatsApp isn't flooded.
+// Raise it with ALL_DELAY_MS=2000 if you see messages arriving out of order.
+const ALL_DELAY_MS = Number(process.env.ALL_DELAY_MS) || 1000
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+const allRunning = new Set() // chats where .all is currently running
+
+async function runAll (sock, m) {
+  const jid = m.key.remoteJid
+  const say = (text) => sock.sendMessage(jid, { text }, { quoted: m })
+
+  if (allRunning.has(jid)) return say('⏳ .all is already running in this chat.')
+  allRunning.add(jid)
+
+  const failed = []
+  try {
+    await say(`🚀 Sending ${ALL_DEMOS.length} demos...`)
+    for (const demo of ALL_DEMOS) {
+      try {
+        await handleCommand(sock, m, PREFIX + demo)
+      } catch (err) {
+        // One broken demo must not stop the rest
+        console.error(`.all - ${PREFIX}${demo} failed:`, err)
+        failed.push(`${PREFIX}${demo} - ${err.message}`)
+      }
+      await sleep(ALL_DELAY_MS)
+    }
+    const lines = [`✅ Done: ${ALL_DEMOS.length - failed.length}/${ALL_DEMOS.length} demos sent.`]
+    if (failed.length) lines.push('', '❌ Failed:', ...failed)
+    await say(lines.join('\n'))
+  } finally {
+    allRunning.delete(jid)
   }
 }
 
