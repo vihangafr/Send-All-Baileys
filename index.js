@@ -21,7 +21,8 @@ import {
   sendListWithImage,
   sendCarousel,
   sendPoll,
-  resolveRowTitle
+  getTapId,
+  isIOS
 } from './lib/interactive.js'
 
 const PREFIX = '.'
@@ -35,46 +36,22 @@ const BOT_NAME = process.env.BOT_NAME || 'VihangaMD • Buttons'
 // Demo media. Replace with your own URLs or set DEMO_IMAGE / DEMO_VIDEO / DEMO_DOC.
 const DEMO_IMAGE = process.env.DEMO_IMAGE || 'https://picsum.photos/800/500'
 const DEMO_VIDEO = process.env.DEMO_VIDEO || 'https://lorem.video/720p' // direct .mp4 URL, needed for ".btn video"
-const DEMO_DOC = process.env.DEMO_DOC || 'https://file-examples.com/wp-content/storage/2017/02/file-sample_100kB.doc'     // direct .pdf URL, needed for ".btn doc"
+const DEMO_DOC = process.env.DEMO_DOC || 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf' // direct .pdf URL, needed for ".btn doc"
 
 let retries = 0
 let reconnecting = false
 let clearedOnce = false
 
-// Clients differ a little in what they put in a tap's paramsJson, so accept the usual id keys
-// and fall back to matching the row title we sent.
-function tapToCommand (raw) {
-  let p
-  try { p = JSON.parse(raw) } catch { return '' }
-  const id = p.id ?? p.rowId ?? p.row_id ?? p.selectedRowId ?? p.selected_row_id ?? p.button_id
-  if (id) return String(id)
-  return resolveRowTitle(p.title ?? p.display_text)
-}
-
-// Pull the text OR the id of a tapped button / list row out of any message.
+// The text of a message, OR the id of the button / list row that was tapped.
 // Button and row ids below are commands, so a tap runs that command.
 function getText (m) {
   const msg = normalizeMessageContent(m.message)
   if (!msg) return ''
-
-  if (msg.conversation) return msg.conversation
-  if (msg.extendedTextMessage?.text) return msg.extendedTextMessage.text
-  if (msg.imageMessage?.caption) return msg.imageMessage.caption
-  if (msg.videoMessage?.caption) return msg.videoMessage.caption
-
-  // Native-flow tap (quick_reply buttons AND single_select rows) - Android, iOS, Web
-  if (msg.interactiveResponseMessage) {
-    const params = msg.interactiveResponseMessage.nativeFlowResponseMessage?.paramsJson
-    console.log('🔘 Button tap received:', params)
-    return tapToCommand(params) || resolveRowTitle(msg.interactiveResponseMessage.body?.text)
-  }
-  // Classic list row tap
-  if (msg.listResponseMessage) return msg.listResponseMessage.singleSelectReply?.selectedRowId || ''
-  // Older button formats, just in case
-  if (msg.buttonsResponseMessage) return msg.buttonsResponseMessage.selectedButtonId || ''
-  if (msg.templateButtonReplyMessage) return msg.templateButtonReplyMessage.selectedId || ''
-
-  return ''
+  return msg.conversation ||
+    msg.extendedTextMessage?.text ||
+    msg.imageMessage?.caption ||
+    msg.videoMessage?.caption ||
+    getTapId(m)
 }
 
 const HELP = [
@@ -84,16 +61,18 @@ const HELP = [
   '.menu – main menu (image + list)',
   '.btn – quick-reply buttons',
   '.btn cta – link + copy buttons',
+  '.btn copy – copy button only (.btn copy YOUR-CODE)',
+  '.copytest – copy button sent 5 ways, to see which your phone shows',
   '.btn call – link + call buttons',
   '.btn media – buttons with an image header',
   '.btn video – buttons with a video header (needs DEMO_VIDEO)',
   '.btn doc – buttons with a document header (needs DEMO_DOC)',
   '.template – old templateButtons format (converted)',
   '.list – image + list (image message, then list)',
-  '.list full – image + list in ONE message (native)',
+  '.list full – image + list in ONE message (Android/Web; iPhone gets .list)',
   '.list plain – text-only list',
   '.select – image + select menu',
-  '.select native – native single_select (experimental)',
+  '.select native – native single_select (Android/Web; iPhone gets .select)',
   '.carousel – scrolling cards',
   '.carousel cta – scrolling cards with link buttons',
   '.poll – poll',
@@ -158,6 +137,9 @@ async function handleCommand (sock, m, text) {
   const sub = (args[0] || '').toLowerCase()
   const reply = (t) => sock.sendMessage(jid, { text: t }, { quoted: m })
   const quoted = { quoted: m }
+  // iPhones don't draw the native menu or the native copy button, so someone asking from
+  // one gets the classic list and the copy-link button instead.
+  const onIOS = isIOS(m)
 
   switch (cmd.toLowerCase()) {
     case 'btn': {
@@ -169,8 +151,19 @@ async function handleCommand (sock, m, text) {
           footer: BOT_NAME,
           buttons: [
             btn.url('Open GitHub', 'https://github.com/WhiskeySockets/Baileys'),
-            btn.copy('Copy code', 'BAILEYS-2026')
+            btn.copy('Copy code', 'BAILEYS-2026', { ios: onIOS })
           ]
+        }, quoted)
+        break
+      }
+      if (sub === 'copy') {
+        // Copy button on its own. ".btn copy MY-CODE" copies your own text.
+        const code = args.slice(1).join(' ') || 'BAILEYS-2026'
+        await sendButtons(sock, jid, {
+          title: '📋 Copy code',
+          text: `Tap the button to copy:\n*${code}*`,
+          footer: BOT_NAME,
+          buttons: [btn.copy('Copy code', code, { ios: onIOS })]
         }, quoted)
         break
       }
@@ -277,8 +270,8 @@ async function handleCommand (sock, m, text) {
         sections: TOOL_SECTIONS
       }
       if (sub === 'plain') await sendList(sock, jid, data, quoted)
-      // "full": image header + list in a single native message (test on your own devices)
-      else if (sub === 'full') await sendListWithImage(sock, jid, { ...data, media: { image: DEMO_IMAGE }, single: true }, quoted)
+      // "full": image header + list in a single native message
+      else if (sub === 'full') await sendListWithImage(sock, jid, { ...data, media: { image: DEMO_IMAGE }, single: !onIOS }, quoted)
       else await sendListWithImage(sock, jid, { ...data, media: { image: DEMO_IMAGE } }, quoted)
       break
     }
@@ -292,7 +285,7 @@ async function handleCommand (sock, m, text) {
         footer: BOT_NAME,
         buttonText: 'View options',
         media: { image: DEMO_IMAGE },
-        native: sub === 'native',
+        native: sub === 'native' && !onIOS,
         sections: [
           {
             title: 'Tools',
@@ -379,6 +372,33 @@ async function handleCommand (sock, m, text) {
       break
     }
 
+    // Sends the copy button five different ways, numbered, so you can see on a phone which
+    // ones show up. Use the winning way's options in your own sendButtons calls.
+    case 'copytest': {
+      const code = /^[\w-]{1,64}$/.test(args[0] || '') ? args[0] : 'BAILEYS-2026'
+      const ways = [
+        ['normal', btn.copy('Copy code', code), {}],
+        ['flow named after the button', btn.copy('Copy code', code), { flow: 'button' }],
+        ['bot node', btn.copy('Copy code', code), { bot: true }],
+        ['bot node + flow named after the button', btn.copy('Copy code', code), { bot: true, flow: 'button' }],
+        ['copy link button', btn.copyLink('Copy code', code), {}]
+      ]
+      for (const [i, [label, button, opts]] of ways.entries()) {
+        try {
+          await sendButtons(sock, jid, {
+            text: `Copy test ${i + 1}/${ways.length} – ${label}\nCode: *${code}*`,
+            footer: BOT_NAME,
+            buttons: [button]
+          }, { ...quoted, ...opts })
+        } catch (err) {
+          await reply(`Copy test ${i + 1} failed: ${err.message}`)
+        }
+        await sleep(ALL_DELAY_MS)
+      }
+      await reply('Which numbers show a copy button on your phone? Tests without one are not supported by that app.')
+      break
+    }
+
     case 'all': return runAll(sock, m)
 
     case 'ping': return reply('🏓 Pong!')
@@ -396,7 +416,7 @@ async function handleCommand (sock, m, text) {
 // the individual commands. To add a demo to .all, add its command here.
 const ALL_DEMOS = [
   // buttons
-  'btn', 'btn cta', 'btn call', 'btn media', 'btn video', 'btn doc',
+  'btn', 'btn cta', 'btn copy', 'btn call', 'btn media', 'btn video', 'btn doc',
   // template
   'template',
   // lists
