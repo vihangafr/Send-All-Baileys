@@ -21,7 +21,6 @@ import {
   sendListWithImage,
   sendCarousel,
   sendPoll,
-  listToText,
   resolveRowTitle
 } from './lib/interactive.js'
 
@@ -36,21 +35,7 @@ const BOT_NAME = process.env.BOT_NAME || 'VihangaMD • Buttons'
 // Demo media. Replace with your own URLs or set DEMO_IMAGE / DEMO_VIDEO / DEMO_DOC.
 const DEMO_IMAGE = process.env.DEMO_IMAGE || 'https://picsum.photos/800/500'
 const DEMO_VIDEO = process.env.DEMO_VIDEO || 'https://lorem.video/720p' // direct .mp4 URL, needed for ".btn video"
-const DEMO_DOC = process.env.DEMO_DOC || 'https://pdfobject.com/pdf/sample.pdf' // direct .pdf URL, needed for ".btn doc"
-
-// Pick the document mimetype from the URL so a .docx/.xlsx/.zip is not mislabelled as a PDF.
-const DOC_MIMES = {
-  pdf: 'application/pdf',
-  doc: 'application/msword',
-  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  xls: 'application/vnd.ms-excel',
-  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  zip: 'application/zip',
-  txt: 'text/plain'
-}
-const docExt = (DEMO_DOC.split(/[?#]/)[0].split('.').pop() || 'pdf').toLowerCase()
-const DOC_MIME = process.env.DEMO_DOC_MIME || DOC_MIMES[docExt] || 'application/octet-stream'
-const DOC_NAME = `VihangaMD-menu.${DOC_MIMES[docExt] ? docExt : 'pdf'}`
+const DEMO_DOC = process.env.DEMO_DOC || 'https://file-examples.com/wp-content/storage/2017/02/file-sample_100kB.doc'     // direct .pdf URL, needed for ".btn doc"
 
 let retries = 0
 let reconnecting = false
@@ -76,18 +61,15 @@ function getText (m) {
   if (msg.extendedTextMessage?.text) return msg.extendedTextMessage.text
   if (msg.imageMessage?.caption) return msg.imageMessage.caption
   if (msg.videoMessage?.caption) return msg.videoMessage.caption
-  if (msg.documentMessage?.caption) return msg.documentMessage.caption
 
   // Native-flow tap (quick_reply buttons AND single_select rows) - Android, iOS, Web
   if (msg.interactiveResponseMessage) {
     const params = msg.interactiveResponseMessage.nativeFlowResponseMessage?.paramsJson
-    logger.debug({ params }, 'button tap received')
+    console.log('🔘 Button tap received:', params)
     return tapToCommand(params) || resolveRowTitle(msg.interactiveResponseMessage.body?.text)
   }
   // Classic list row tap
-  if (msg.listResponseMessage) {
-    return msg.listResponseMessage.singleSelectReply?.selectedRowId || resolveRowTitle(msg.listResponseMessage.title)
-  }
+  if (msg.listResponseMessage) return msg.listResponseMessage.singleSelectReply?.selectedRowId || ''
   // Older button formats, just in case
   if (msg.buttonsResponseMessage) return msg.buttonsResponseMessage.selectedButtonId || ''
   if (msg.templateButtonReplyMessage) return msg.templateButtonReplyMessage.selectedId || ''
@@ -103,15 +85,11 @@ const HELP = [
   '.btn – quick-reply buttons',
   '.btn cta – link + copy buttons',
   '.btn call – link + call buttons',
-  '.btn ctatest – 4 CTA variants (find which one draws on iPhone)',
   '.btn media – buttons with an image header',
   '.btn video – buttons with a video header (needs DEMO_VIDEO)',
   '.btn doc – buttons with a document header (needs DEMO_DOC)',
   '.template – old templateButtons format (converted)',
-  '.list – image + list (image message, then list)',
-  '.list text – the same menu as plain text (works on every client)',
-  '.list test – 4 list variants (find which one draws on iPhone)',
-  '.list full – image + list in ONE message (native)',
+  '.list – image + list',
   '.list plain – text-only list',
   '.select – image + select menu',
   '.select native – native single_select (experimental)',
@@ -122,8 +100,7 @@ const HELP = [
   '.location – location pin',
   '.contact – contact card',
   '.react – react to your message',
-  '.all – send EVERY demo above (buttons, lists, template, carousel, polls)',
-  '.ping  .time  .about  .help'
+  '.ping  .time  .about'
 ].join('\n')
 
 // Rows are reused by .menu, .list and .select. Row ids are commands, so a tap runs that command.
@@ -195,31 +172,6 @@ async function handleCommand (sock, m, text) {
         }, quoted)
         break
       }
-      if (sub === 'ctatest') {
-        // Diagnostic: the same two CTA buttons sent 4 ways. Open this chat on the iPhone
-        // that shows nothing for `.btn cta` and see which of A-D draw. Tell me the letters.
-        // (Run it in a 1:1 chat - the bot node is never sent to groups.)
-        const variants = [
-          ['A', 'bot node only (the new default)', { bot: true }],
-          ['B', 'bot node + params {}', { bot: true, params: true }],
-          ['C', 'bot node + viewOnce wrapper', { bot: true, wrap: true }],
-          ['D', 'old behaviour (no bot node)', { bot: false }]
-        ]
-        for (const [id, label, compat] of variants) {
-          await sendButtons(sock, jid, {
-            title: `CTA test ${id}`,
-            text: label,
-            footer: BOT_NAME,
-            compat,
-            buttons: [
-              btn.url('Open GitHub', 'https://github.com/WhiskeySockets/Baileys'),
-              btn.copy('Copy code', 'BAILEYS-2026')
-            ]
-          }, quoted)
-          await new Promise((r) => setTimeout(r, 800))
-        }
-        break
-      }
       if (sub === 'call') {
         await sendButtons(sock, jid, {
           title: '📞 Contact',
@@ -261,12 +213,12 @@ async function handleCommand (sock, m, text) {
         break
       }
       if (sub === 'doc') {
-        if (!DEMO_DOC) return reply('📄 Set DEMO_DOC to a direct file URL (.pdf recommended) first, e.g.\nDEMO_DOC=https://example.com/menu.pdf npm start')
+        if (!DEMO_DOC) return reply('📄 Set DEMO_DOC to a direct .pdf URL first, e.g.\nDEMO_DOC=https://example.com/menu.pdf npm start')
         await sendButtons(sock, jid, {
           title: '📄 With document',
           text: 'Buttons under a file.',
           footer: BOT_NAME,
-          media: { document: DEMO_DOC, mimetype: DOC_MIME, fileName: DOC_NAME },
+          media: { document: DEMO_DOC, mimetype: 'application/pdf', fileName: 'VihangaMD-menu.pdf' },
           buttons: [
             btn.reply('🏓 Ping', '.ping'),
             btn.reply('⏰ Time', '.time')
@@ -322,25 +274,7 @@ async function handleCommand (sock, m, text) {
         buttonText: 'View options',
         sections: TOOL_SECTIONS
       }
-      if (sub === 'text') await reply(listToText(data))
-      else if (sub === 'test') {
-        // Diagnostic: the same list sent 4 ways. Open this chat on the iPhone that shows
-        // nothing for `.list` and note which of A-D draw.
-        // (Run it in a 1:1 chat - the bot node is never sent to groups.)
-        const variants = [
-          ['A', 'classic list + bot node (the new default)', () => sendList(sock, jid, { ...data, title: 'List test A', compat: { bot: true } }, quoted)],
-          ['B', 'classic list, no bot node (old behaviour)', () => sendList(sock, jid, { ...data, title: 'List test B', compat: { bot: false } }, quoted)],
-          ['C', 'classic list + bot node + viewOnce wrapper', () => sendList(sock, jid, { ...data, title: 'List test C', compat: { bot: true, wrap: true } }, quoted)],
-          ['D', 'native single_select + bot node', () => sendSelect(sock, jid, { ...data, title: 'List test D', native: true, compat: { bot: true } }, quoted)]
-        ]
-        for (const [id, label, send] of variants) {
-          await reply(`${id}: ${label}`)
-          await send()
-          await sleep(800)
-        }
-      } else if (sub === 'plain') await sendList(sock, jid, data, quoted)
-      // "full": image header + list in a single native message (test on your own devices)
-      else if (sub === 'full') await sendListWithImage(sock, jid, { ...data, media: { image: DEMO_IMAGE }, single: true }, quoted)
+      if (sub === 'plain') await sendList(sock, jid, data, quoted)
       else await sendListWithImage(sock, jid, { ...data, media: { image: DEMO_IMAGE } }, quoted)
       break
     }
@@ -441,65 +375,10 @@ async function handleCommand (sock, m, text) {
       break
     }
 
-    case 'all': return runAll(sock, m)
-
     case 'ping': return reply('🏓 Pong!')
     case 'time': return reply(`⏰ ${new Date().toLocaleString()}`)
-    case 'about': return reply(`ℹ️ *${BOT_NAME}* - demo bot for Baileys buttons, lists, templates, carousels and polls.`)
+    case 'about': return reply(`ℹ️ *${BOT_NAME}* - demo bot for Baileys buttons, lists, templates and carousels.`)
     case 'help': return reply(HELP)
-  }
-}
-
-// ---------------------------------------------------------------------------
-// .all - send every demo, one after another
-// ---------------------------------------------------------------------------
-
-// Each entry is a normal command (without the prefix), so .all always stays in sync with
-// the individual commands. To add a demo to .all, add its command here.
-const ALL_DEMOS = [
-  // buttons
-  'btn', 'btn cta', 'btn call', 'btn media', 'btn video', 'btn doc',
-  // template
-  'template',
-  // lists
-  'list', 'list full', 'list plain', 'list text', 'select', 'select native',
-  // carousel
-  'carousel', 'carousel cta',
-  // polls
-  'poll', 'poll multi'
-]
-
-// Pause between demos so messages arrive in order and WhatsApp isn't flooded.
-// Raise it with ALL_DELAY_MS=2000 if you see messages arriving out of order.
-const ALL_DELAY_MS = Number(process.env.ALL_DELAY_MS) || 1000
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-const allRunning = new Set() // chats where .all is currently running
-
-async function runAll (sock, m) {
-  const jid = m.key.remoteJid
-  const say = (text) => sock.sendMessage(jid, { text }, { quoted: m })
-
-  if (allRunning.has(jid)) return say('⏳ .all is already running in this chat.')
-  allRunning.add(jid)
-
-  const failed = []
-  try {
-    await say(`🚀 Sending ${ALL_DEMOS.length} demos...`)
-    for (const demo of ALL_DEMOS) {
-      try {
-        await handleCommand(sock, m, PREFIX + demo)
-      } catch (err) {
-        // One broken demo must not stop the rest
-        console.error(`.all - ${PREFIX}${demo} failed:`, err)
-        failed.push(`${PREFIX}${demo} - ${err.message}`)
-      }
-      await sleep(ALL_DELAY_MS)
-    }
-    const lines = [`✅ Done: ${ALL_DEMOS.length - failed.length}/${ALL_DEMOS.length} demos sent.`]
-    if (failed.length) lines.push('', '❌ Failed:', ...failed)
-    await say(lines.join('\n'))
-  } finally {
-    allRunning.delete(jid)
   }
 }
 
@@ -529,14 +408,8 @@ async function startBot () {
   // Pairing code login (optional)
   if (process.env.PHONE && !state.creds.registered) {
     setTimeout(async () => {
-      try {
-        const code = await sock.requestPairingCode(process.env.PHONE.replace(/\D/g, ''))
-        console.log(`🔑 Pairing code: ${code}`)
-      } catch (err) {
-        // Must not crash the process: an unhandled rejection here would kill the bot before login
-        console.log('❌ Could not get a pairing code:', err.message)
-        console.log('   Check PHONE (country code, digits only) or unset it to use the QR instead.')
-      }
+      const code = await sock.requestPairingCode(process.env.PHONE.replace(/\D/g, ''))
+      console.log(`🔑 Pairing code: ${code}`)
     }, 3000)
   }
 
@@ -616,9 +489,5 @@ function scheduleRestart (ms) {
   reconnecting = true
   setTimeout(() => startBot().catch((e) => { console.error('Start failed:', e); process.exit(1) }), ms)
 }
-
-// A failed send or a bad payload must never take the whole bot down
-process.on('unhandledRejection', (err) => console.error('Unhandled rejection:', err))
-process.on('uncaughtException', (err) => console.error('Uncaught exception:', err))
 
 startBot().catch((e) => { console.error('Start failed:', e); process.exit(1) })
