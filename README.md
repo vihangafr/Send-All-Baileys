@@ -216,8 +216,8 @@ WhatsApp built these messages for business accounts. A normal account linked thr
 | Buttons with image / video / document header | ✅ | ✅ | ✅ |
 | Classic list | ✅ | ✅ | ✅ reported |
 | Image + classic list (two messages) | ✅ | ✅ | ✅ reported |
-| Native menu (`native: true`, `single: true`) | ✅ | ⚠️ "open on your phone" | ❌ |
-| Carousel | ✅ | ✅ | ⚠️ often not shown when cards have media |
+| Native menu (`native: true`, `single: true`) | ✅ | ✅ | ✅ |
+| Carousel | ✅ | ✅ | ✅ |
 | Poll | ✅ | ✅ | ✅ |
 
 "Reported" means other developers have seen it work; it was not tested by this project on every app version.
