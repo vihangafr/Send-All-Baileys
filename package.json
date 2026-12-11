@@ -1,0 +1,24 @@
+{
+  "name": "baileys-buttons-bot",
+  "version": "1.0.0",
+  "description": "Baileys v7 bot with .btn and .list interactive messages (Android, iOS, Web)",
+  "type": "module",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "^7.2.1",
+    "pino": "^9.5.0",
+    "qrcode-terminal": "^0.12.0"
+  },
+  "directories": {
+    "lib": "lib"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC"
+}
