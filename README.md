@@ -213,7 +213,7 @@ WhatsApp built these messages for business accounts. A normal account linked thr
 | Quick reply buttons (text only) | ✅ | ✅ | ✅ reported |
 | Link / call buttons | ✅ | ✅ | ✅ reported |
 | Copy button | ✅ | ✅ | ✅ WhatsApp Business · ❌ regular WhatsApp ([details](#copy-button-on-iphone)) |
-| Buttons with image / video / document header | ✅ | ✅ | ⚠️ often not shown |
+| Buttons with image / video / document header | ✅ | ✅ | ✅ |
 | Classic list | ✅ | ✅ | ✅ reported |
 | Image + classic list (two messages) | ✅ | ✅ | ✅ reported |
 | Native menu (`native: true`, `single: true`) | ✅ | ⚠️ "open on your phone" | ❌ |
